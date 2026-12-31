@@ -38,10 +38,15 @@ final class AutoInterestTests: XCTestCase {
         XCTAssertEqual(accrual - posted, 0.0032876712, accuracy: 0.0000001)
     }
 
-    func testEnginePostedAmountFloorsToSenAndRequiresOneSen() {
-        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.0099), 0, accuracy: 0.000001)
-        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.01), 0.01, accuracy: 0.000001)
-        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.0199), 0.01, accuracy: 0.000001)
+    func testEnginePostedAmountRoundsToNearestSen() {
+        // Ryt 官方：四舍五入到分。每天 RM0.0072 也发 RM0.01（用户 statement 实证）。
+        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.0049), 0, accuracy: 0.000001)
+        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.005), 0.01, accuracy: 0.000001)
+        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.0072), 0.01, accuracy: 0.000001)
+        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.0149), 0.01, accuracy: 0.000001)
+        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.015), 0.02, accuracy: 0.000001)
+        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.0369), 0.04, accuracy: 0.000001)
+        XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: -0.002), 0, accuracy: 0.000001)
         XCTAssertEqual(AutoInterestEngine.postedAmount(accrued: 0.29), 0.29, accuracy: 0.000001)
         XCTAssertEqual(AutoInterestEngine.dailyAccrual(endOfDayBalance: -100, ratePercent: 4), 0, accuracy: 0.000001)
         XCTAssertEqual(AutoInterestEngine.dailyAccrual(endOfDayBalance: 100, ratePercent: 0), 0, accuracy: 0.000001)
@@ -83,10 +88,10 @@ final class AutoInterestTests: XCTestCase {
     func testCatchUpMultipleDaysAndIdempotent() {
         let store = makeStore(balance: 20_000)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
-        // 几天没开 App：1/4 打开，补算 1/1–1/3 三天（零头累积后第三天发 RM1.13）。
+        // 几天没开 App：1/4 打开，补算 1/1–1/3 三天（四舍五入后 1.12 / 1.13 / 1.12）。
         XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 4, 15)), 3)
         let txs = interestTxs(store)
-        XCTAssertEqual(txs.map(\.amount), [1.12, 1.12, 1.13])
+        XCTAssertEqual(txs.map(\.amount), [1.12, 1.13, 1.12])
         XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 20_003.37, accuracy: 0.000001)
         // 重复补算不重复记。
         XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 4, 21)), 0)
@@ -94,29 +99,40 @@ final class AutoInterestTests: XCTestCase {
         XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 20_003.37, accuracy: 0.000001)
     }
 
-    func testResidualAccumulatesUntilOneSen() {
+    func testResidualAccumulatesAndCanGoNegative() {
         let store = makeStore(balance: 50)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
-        // 每天约 RM0.0028，前三天不够一分不入账，零头留着。
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 4, 15)), 0)
-        XCTAssertTrue(interestTxs(store).isEmpty)
-        let residual = store.accounts.first(where: { $0.id == "acc_ryt" })!.autoInterestResidual
-        XCTAssertEqual(residual, 0.0084246575, accuracy: 0.0000001)
-        // 第四天累积够一分，入账 RM0.01。
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 5, 15)), 1)
+        // 每天约 RM0.0028：第一天四舍五入不够半分不发，第二天累积 RM0.0056
+        // 四舍五入发 RM0.01（1/3 入账），零头变负；第三天扣完负零头不够，不发。
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 4, 15)), 1)
         XCTAssertEqual(interestTxs(store).first?.amount ?? 0, 0.01, accuracy: 0.000001)
+        XCTAssertEqual(interestTxs(store).first?.date, date(2026, 1, 3, 14))
+        let residual = store.accounts.first(where: { $0.id == "acc_ryt" })!.autoInterestResidual
+        XCTAssertEqual(residual, -0.0015753425, accuracy: 0.0000001)
         XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 50.01, accuracy: 0.000001)
+        // 第四天应计仍不够半分，不入账。
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 5, 15)), 0)
+        XCTAssertEqual(interestTxs(store).count, 1)
+    }
+
+    func testSmallDailyInterestRoundsUpEveryDay() {
+        // 用户 Main 实况：余额约 RM128，每天约 RM0.0072，银行每天发 RM0.01。
+        let store = makeStore(balance: 128.19)
+        store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 15)), 1)
+        XCTAssertEqual(interestTxs(store).first?.amount ?? 0, 0.01, accuracy: 0.000001)
     }
 
     func testRateChangeSettlesPastDaysAtOldRate() {
         let store = makeStore(balance: 10_000)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
-        // 1/5 才打开并改利率：1/1–1/4 先按旧利率 2.05% 结算（每天 RM0.56）。
+        // 1/5 才打开并改利率：1/1–1/4 先按旧利率 2.05% 结算（四舍五入后
+        // 0.56 / 0.56 / 0.56 / 0.57，零头累积）。
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 4, now: date(2026, 1, 5, 15))
-        XCTAssertEqual(interestTxs(store).map(\.amount), [0.56, 0.56, 0.56, 0.56])
-        // 1/5 日终按新利率 4% 计，1/6 入账 RM1.10。
+        XCTAssertEqual(interestTxs(store).map(\.amount), [0.56, 0.56, 0.56, 0.57])
+        // 1/5 日终按新利率 4% 计，扣负零头后 1/6 入账 RM1.09。
         XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 6, 15)), 1)
-        XCTAssertEqual(interestTxs(store).last?.amount ?? 0, 1.10, accuracy: 0.000001)
+        XCTAssertEqual(interestTxs(store).last?.amount ?? 0, 1.09, accuracy: 0.000001)
     }
 
     func testEndOfDayBalanceIncludesThatDaysSpending() {
@@ -130,10 +146,10 @@ final class AutoInterestTests: XCTestCase {
             accountId: "acc_ryt",
             date: date(2026, 1, 1, 15)
         ))
-        // 1/1 日终余额 RM600，利息 600 × 4% ÷ 365 = RM0.0657…，入账 RM0.06。
+        // 1/1 日终余额 RM600，利息 600 × 4% ÷ 365 = RM0.0657…，四舍五入入账 RM0.07。
         XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 15)), 1)
-        XCTAssertEqual(interestTxs(store).first?.amount ?? 0, 0.06, accuracy: 0.000001)
-        XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 600.06, accuracy: 0.000001)
+        XCTAssertEqual(interestTxs(store).first?.amount ?? 0, 0.07, accuracy: 0.000001)
+        XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 600.07, accuracy: 0.000001)
     }
 
     func testDisableStopsAccrualAndReenableDoesNotBackfill() {
@@ -189,22 +205,24 @@ final class AutoInterestTests: XCTestCase {
         )
         XCTAssertEqual(preview?.nextCreditDate, date(2026, 1, 2, 14))
         XCTAssertEqual(preview?.nextCreditAmount ?? 0, 1.12, accuracy: 0.000001)
-        // 入账后预览下一次：1/3 下午，预计 RM1.12（含累积零头）。
+        // 入账后预览下一次：1/3 下午，预计 RM1.13（含累积零头四舍五入）。
         XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 15)), 1)
         preview = store.autoInterestPreview(
             accountId: "acc_ryt", ratePercent: 2.05, creditHour: 14, creditMinute: 0, now: date(2026, 1, 2, 16)
         )
         XCTAssertEqual(preview?.nextCreditDate, date(2026, 1, 3, 14))
-        XCTAssertEqual(preview?.nextCreditAmount ?? 0, 1.12, accuracy: 0.000001)
+        XCTAssertEqual(preview?.nextCreditAmount ?? 0, 1.13, accuracy: 0.000001)
     }
 
-    func testPreviewSmallBalanceAccumulatesBelowOneSen() {
+    func testPreviewSmallBalanceShowsNextActualCredit() {
         let store = makeStore(balance: 50)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
         let preview = store.autoInterestPreview(
             accountId: "acc_ryt", ratePercent: 2.05, creditHour: 14, creditMinute: 0, now: date(2026, 1, 2, 9)
         )
-        XCTAssertEqual(preview?.nextCreditAmount ?? -1, 0, accuracy: 0.000001)
+        // 明天不够半分不发，预计直接显示下次真正入账：1/3 下午 RM0.01，不显示 RM0.00。
+        XCTAssertEqual(preview?.nextCreditDate, date(2026, 1, 3, 14))
+        XCTAssertEqual(preview?.nextCreditAmount ?? -1, 0.01, accuracy: 0.000001)
         XCTAssertEqual(preview?.dailyAccrualEstimate ?? 0, 0.0028082192, accuracy: 0.0000001)
     }
 

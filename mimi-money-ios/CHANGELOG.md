@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v1.3.27] - 2026-12-31
+
+- **自动利息四舍五入修正**：v1.3.26 用向下取整是错的。Ryt 官方说明利息四舍五入到分（rounded to the nearest two decimal places）后满 RM0.01 入账，零头（可正可负）带到明天；已用真实 statement 逐日验算对上。每天约 RM0.0072 现在正确入账 RM0.01，不再攒几天才发。预计下次入账改为显示下次真正入账的金额和日期，不再显示 RM0.00。
+- **发版**：`VERSION` / Intent 默认版本升至 1.3.27。
+
 ## [v1.3.26] - 2026-12-31
 
 ### 🎯 Highlights

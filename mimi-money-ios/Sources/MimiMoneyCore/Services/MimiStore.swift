@@ -542,7 +542,7 @@ public final class MimiStore: ObservableObject {
 
     // MARK: - 自动利息（每账户单独开，用户自己填年利率）
     //
-    // 规则：每日利息 = 日终余额 × 年利率 ÷ 365，次日入账，满 RM0.01 才发，
+    // 规则：每日利息 = 日终余额 × 年利率 ÷ 365，次日入账，四舍五入到分后满 RM0.01 才发，
     // 零头（residual）累积。开启当天不补记以前的利息（开启前请先校准余额
     // 与银行一致），从开启当天日终开始计；改利率只影响之后的天数，
     // 改之前未补算的日子先按旧利率结算。入账时间由用户设置（银行下午
@@ -730,7 +730,11 @@ public final class MimiStore: ObservableObject {
             endOfDayBalance: account.balance,
             ratePercent: ratePercent
         )
-        while day <= today {
+        // 模拟到下次真正入账（金额 >= RM0.01）为止：明天不满半分时，
+        // 继续按当前余额往后估算，不显示 RM0.00 误导用户。
+        var fallback: AutoInterestPreview?
+        let simulationLimit = cal.date(byAdding: .day, value: 366, to: today)!
+        while day <= simulationLimit {
             let accrual = AutoInterestEngine.dailyAccrual(
                 endOfDayBalance: endOfDayBalance,
                 ratePercent: ratePercent
@@ -748,13 +752,23 @@ public final class MimiStore: ObservableObject {
                 calendar: cal
             )
             if creditMoment > now {
-                return AutoInterestPreview(
+                let preview = AutoInterestPreview(
                     nextCreditDate: creditMoment,
                     nextCreditAmount: posted,
                     dailyAccrualEstimate: dailyEstimate
                 )
+                if posted >= 0.01 {
+                    return preview
+                }
+                if fallback == nil {
+                    fallback = preview
+                }
+                if dailyEstimate <= 0 {
+                    // 余额为零/负数时不会有利息，直接给下个入账时刻。
+                    return preview
+                }
             }
-            // 已到入账时间但还没补算的天数：利息已确定，继续模拟下一天。
+            // 推进到下一天的日终余额（已到入账时间但还没补算的天数也一样）。
             let creditDay = cal.date(byAdding: .day, value: 1, to: day)!
             let dayAfterCredit = cal.date(byAdding: .day, value: 1, to: creditDay)!
             while pointer < deltas.count && deltas[pointer].date < dayAfterCredit {
@@ -764,20 +778,7 @@ public final class MimiStore: ObservableObject {
             endOfDayBalance += posted
             day = creditDay
         }
-        // 今天的入账时间已过且今天利息已入账：下次是明天计息、后天入账，
-        // 按当前余额估算。
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: today)!
-        let accrued = residual + dailyEstimate
-        return AutoInterestPreview(
-            nextCreditDate: AutoInterestEngine.creditMoment(
-                accrualDay: tomorrow,
-                creditHour: creditHour,
-                creditMinute: creditMinute,
-                calendar: cal
-            ),
-            nextCreditAmount: AutoInterestEngine.postedAmount(accrued: accrued),
-            dailyAccrualEstimate: dailyEstimate
-        )
+        return fallback
     }
 
     /// 某账户每笔账单的余额增减（与 `accountTransactionDelta` 同口径），按日期排序。

@@ -194,7 +194,7 @@ public struct EditAccountView: View {
                                     }
                                 }
                                 Text(String(
-                                    format: MimiL10n.string("按当前余额每天约 RM%@，不满一分的部分会累积。"),
+                                    format: MimiL10n.string("按当前余额每天约 RM%@，四舍五入到分入账，零头带到明天。"),
                                     String(format: "%.4f", preview.dailyAccrualEstimate)
                                 ))
                                 .mimiFont(12)

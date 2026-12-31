@@ -16967,6 +16967,23 @@
           }
         }
       }
+    },
+    "按当前余额每天约 RM%@，四舍五入到分入账，零头带到明天。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按当前余额每天约 RM%@，四舍五入到分入账，零头带到明天。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About RM%@ per day at the current balance, rounded to the nearest sen; the residual carries to tomorrow."
+          }
+        }
+      }
     }
   }
 }

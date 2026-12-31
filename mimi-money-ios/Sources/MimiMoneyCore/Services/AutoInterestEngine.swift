@@ -4,14 +4,17 @@ import Foundation
 ///
 /// 规则（照 Ryt Bank 公开的计息方式，用户 2026-12-31 确认）：
 /// - 每日利息 = 当天日终余额 × 年利率 ÷ 365
-/// - 利息第二天才入账；满 RM0.01 才发
-/// - 发不完的零头（residual）不丢掉，留着跟之后的日子累积，够一分才发
+/// - 利息第二天才入账；四舍五入到分后满 RM0.01 才发
+///   （Ryt 官方说明：rounded to the nearest two decimal places；
+///   2026-12-31 用用户 11 月 statement 逐日验算，12 笔利息日期金额全对上）
+/// - 零头（residual = 应计 − 已发）不丢掉，带到之后的日子；
+///   四舍五入多发时零头为负，从之后利息里扣，长期金额才准
 /// - 年利率由用户自己在账户设置里填（不做 bonus / 到期日 / 上限等设置）
 /// 预计利息预览：下次入账的时间与金额（按当前余额估算）。
 public struct AutoInterestPreview: Equatable, Sendable {
     /// 下次入账时刻（计息日次日的入账时间）。
     public var nextCreditDate: Date
-    /// 预计下次入账金额（已含之前累积的零头，向下取到分；不满一分时为 0）。
+    /// 预计下次真正入账金额（已含之前累积的零头，四舍五入到分）。
     public var nextCreditAmount: Double
     /// 按当前余额估算的每天利息（精确值，未取整）。
     public var dailyAccrualEstimate: Double
@@ -30,12 +33,13 @@ public enum AutoInterestEngine {
         return endOfDayBalance * ratePercent / 100.0 / 365.0
     }
 
-    /// 累积应计利息里可入账的部分：向下取到分，不满 RM0.01 时为 0。
-    /// 例：应计 RM1.123287 → 入账 RM1.12，零头 RM0.003287 留待累积。
+    /// 累积应计利息里可入账的部分：四舍五入到分，不满半分时为 0。
+    /// 例：应计 RM1.123287 → 入账 RM1.12，零头 RM0.003287 留待累积；
+    /// 应计 RM0.0072 → 入账 RM0.01，零头 −RM0.0028 从之后利息里扣。
     public static func postedAmount(accrued: Double) -> Double {
-        guard accrued >= 0.01 else { return 0 }
-        // 加微小 epsilon，避免 0.29 这类浮点表示略小于整分时少发一分。
-        return floor((accrued + 1e-9) * 100.0) / 100.0
+        guard accrued >= 0.005 - 1e-9 else { return 0 }
+        // 加微小 epsilon，避免浮点表示略小于半分时少发一分。
+        return floor((accrued + 1e-9) * 100.0 + 0.5) / 100.0
     }
 
     /// 解析用户输入的年利率文本（如 "2.05"、"4"、"4.00%"）。
