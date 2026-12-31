@@ -50,6 +50,42 @@ public enum AutoInterestEngine {
         String(format: "%.2f", amount)
     }
 
+    /// 某个计息日的入账时刻：次日用户设置的入账时间（如银行下午 14:00 给利息）。
+    public static func creditMoment(
+        accrualDay: Date,
+        creditHour: Int,
+        creditMinute: Int,
+        calendar: Calendar = MimiCalendar.gregorian
+    ) -> Date {
+        let creditDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: accrualDay))!
+        return calendar.date(
+            bySettingHour: min(max(creditHour, 0), 23),
+            minute: min(max(creditMinute, 0), 59),
+            second: 0,
+            of: creditDay
+        ) ?? creditDay
+    }
+
+    /// 现在已经到入账时间、可以入账的最后一个计息日（startOfDay）。
+    /// 例：入账时间 14:00，今天 09:00 打开 App，昨天的利息银行还没给，
+    /// 只能入账到前天的；今天 15:00 打开，昨天的就可以入账。
+    public static func latestDueAccrualDay(
+        now: Date,
+        creditHour: Int,
+        creditMinute: Int,
+        calendar: Calendar = MimiCalendar.gregorian
+    ) -> Date {
+        let todayStart = calendar.startOfDay(for: now)
+        let todayCredit = calendar.date(
+            bySettingHour: min(max(creditHour, 0), 23),
+            minute: min(max(creditMinute, 0), 59),
+            second: 0,
+            of: todayStart
+        ) ?? todayStart
+        let daysBack = now >= todayCredit ? 1 : 2
+        return calendar.date(byAdding: .day, value: -daysBack, to: todayStart)!
+    }
+
     /// 日期显示（备注用）：yyyy-MM-dd。
     public static func formatDay(_ date: Date, calendar: Calendar = MimiCalendar.gregorian) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)

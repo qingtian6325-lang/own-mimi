@@ -15,6 +15,9 @@ public struct EditAccountView: View {
     @State private var isDefaultAccount: Bool = false
     @State private var autoInterestEnabled: Bool = false
     @State private var autoInterestRateText: String = ""
+    @State private var autoInterestCreditTime: Date = MimiCalendar.gregorian.date(
+        bySettingHour: 14, minute: 0, second: 0, of: Date()
+    ) ?? Date()
     @State private var showIconPicker: Bool = false
     @State private var showDeleteConfirm: Bool = false
 
@@ -152,7 +155,16 @@ public struct EditAccountView: View {
                                         .foregroundColor(MimiTheme.textMuted)
                                 }
                             }
-                            Text(MimiL10n.string("自己填利率，例如 Main Account 填 2.05、Save Pocket 填 4.00。第一次开启请先校准余额与银行一致，从今天开始算，不补记以前的利息。"))
+                            Divider().padding(.leading, 16)
+                            editRow(title: "入账时间") {
+                                DatePicker(
+                                    "",
+                                    selection: $autoInterestCreditTime,
+                                    displayedComponents: .hourAndMinute
+                                )
+                                .labelsHidden()
+                            }
+                            Text(MimiL10n.string("自己填利率，例如 Main Account 填 2.05、Save Pocket 填 4.00。入账时间设银行给利息的时间（例如下午 2 点），到那个时间才入账，记录与银行对得上，方便对账。第一次开启请先校准余额与银行一致，从今天开始算，不补记以前的利息。"))
                                 .mimiFont(12)
                                 .foregroundColor(MimiTheme.textMuted)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -239,6 +251,12 @@ public struct EditAccountView: View {
         autoInterestRateText = account.autoInterestRatePercent > 0
             ? AutoInterestEngine.formatRatePercent(account.autoInterestRatePercent)
             : ""
+        autoInterestCreditTime = MimiCalendar.gregorian.date(
+            bySettingHour: account.autoInterestCreditHour,
+            minute: account.autoInterestCreditMinute,
+            second: 0,
+            of: Date()
+        ) ?? Date()
     }
 
     private func save() {
@@ -252,10 +270,13 @@ public struct EditAccountView: View {
         account.isSpecialFocus = isSpecialFocus
         account.isDefaultAccount = isDefaultAccount
         store.updateAccount(account)
+        let creditComps = MimiCalendar.gregorian.dateComponents([.hour, .minute], from: autoInterestCreditTime)
         store.setAutoInterest(
             accountId: accountId,
             enabled: autoInterestEnabled,
-            ratePercent: AutoInterestEngine.parseRatePercent(autoInterestRateText) ?? 0
+            ratePercent: AutoInterestEngine.parseRatePercent(autoInterestRateText) ?? 0,
+            creditHour: creditComps.hour ?? 14,
+            creditMinute: creditComps.minute ?? 0
         )
         onDismiss()
     }

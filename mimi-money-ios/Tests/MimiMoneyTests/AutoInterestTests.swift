@@ -65,15 +65,17 @@ final class AutoInterestTests: XCTestCase {
         // 开启当天不补记以前的利息，当天日终还没到也不入账。
         XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 1, 23)), 0)
         XCTAssertTrue(interestTxs(store).isEmpty)
-        // 第二天：1/1 日终利息入账，日期记在 1/2。
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 8)), 1)
+        // 第二天早上还没到入账时间（默认下午 2 点），银行还没给，不提前入账。
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 8)), 0)
+        // 下午到点后：1/1 日终利息入账，记录时间记在 1/2 14:00，与银行对齐。
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 15)), 1)
         let txs = interestTxs(store)
         XCTAssertEqual(txs.count, 1)
         XCTAssertEqual(txs[0].amount, 1.12, accuracy: 0.000001)
         XCTAssertEqual(txs[0].type, .income)
         XCTAssertEqual(txs[0].primaryCategoryId, "inc_invest")
         XCTAssertEqual(txs[0].subCategoryId, "inc_invest_interest")
-        XCTAssertEqual(cal.startOfDay(for: txs[0].date), date(2026, 1, 2, 0))
+        XCTAssertEqual(txs[0].date, date(2026, 1, 2, 14))
         XCTAssertEqual(txs[0].autoInterestAccrualDate, date(2026, 1, 1, 0))
         XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 20_001.12, accuracy: 0.000001)
     }
@@ -82,7 +84,7 @@ final class AutoInterestTests: XCTestCase {
         let store = makeStore(balance: 20_000)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
         // 几天没开 App：1/4 打开，补算 1/1–1/3 三天（零头累积后第三天发 RM1.13）。
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 4, 9)), 3)
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 4, 15)), 3)
         let txs = interestTxs(store)
         XCTAssertEqual(txs.map(\.amount), [1.12, 1.12, 1.13])
         XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 20_003.37, accuracy: 0.000001)
@@ -96,12 +98,12 @@ final class AutoInterestTests: XCTestCase {
         let store = makeStore(balance: 50)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
         // 每天约 RM0.0028，前三天不够一分不入账，零头留着。
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 4, 9)), 0)
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 4, 15)), 0)
         XCTAssertTrue(interestTxs(store).isEmpty)
         let residual = store.accounts.first(where: { $0.id == "acc_ryt" })!.autoInterestResidual
         XCTAssertEqual(residual, 0.0084246575, accuracy: 0.0000001)
         // 第四天累积够一分，入账 RM0.01。
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 5, 9)), 1)
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 5, 15)), 1)
         XCTAssertEqual(interestTxs(store).first?.amount ?? 0, 0.01, accuracy: 0.000001)
         XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 50.01, accuracy: 0.000001)
     }
@@ -110,10 +112,10 @@ final class AutoInterestTests: XCTestCase {
         let store = makeStore(balance: 10_000)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
         // 1/5 才打开并改利率：1/1–1/4 先按旧利率 2.05% 结算（每天 RM0.56）。
-        store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 4, now: date(2026, 1, 5, 9))
+        store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 4, now: date(2026, 1, 5, 15))
         XCTAssertEqual(interestTxs(store).map(\.amount), [0.56, 0.56, 0.56, 0.56])
         // 1/5 日终按新利率 4% 计，1/6 入账 RM1.10。
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 6, 9)), 1)
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 6, 15)), 1)
         XCTAssertEqual(interestTxs(store).last?.amount ?? 0, 1.10, accuracy: 0.000001)
     }
 
@@ -129,7 +131,7 @@ final class AutoInterestTests: XCTestCase {
             date: date(2026, 1, 1, 15)
         ))
         // 1/1 日终余额 RM600，利息 600 × 4% ÷ 365 = RM0.0657…，入账 RM0.06。
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 9)), 1)
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 15)), 1)
         XCTAssertEqual(interestTxs(store).first?.amount ?? 0, 0.06, accuracy: 0.000001)
         XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 600.06, accuracy: 0.000001)
     }
@@ -137,15 +139,37 @@ final class AutoInterestTests: XCTestCase {
     func testDisableStopsAccrualAndReenableDoesNotBackfill() {
         let store = makeStore(balance: 20_000)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 9)), 1)
-        store.setAutoInterest(accountId: "acc_ryt", enabled: false, ratePercent: 2.05, now: date(2026, 1, 2, 10))
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 10, 9)), 0)
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 15)), 1)
+        store.setAutoInterest(accountId: "acc_ryt", enabled: false, ratePercent: 2.05, now: date(2026, 1, 2, 16))
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 10, 15)), 0)
         XCTAssertEqual(interestTxs(store).count, 1)
         // 重新开启从当天算起，关闭期间不补记。
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 10, 10))
-        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 11, 9)), 1)
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 11, 15)), 1)
         XCTAssertEqual(interestTxs(store).count, 2)
         XCTAssertEqual(interestTxs(store).last?.autoInterestAccrualDate, date(2026, 1, 10, 0))
+    }
+
+    func testCustomCreditTimeMatchesBankAfternoon() {
+        let store = makeStore(balance: 20_000)
+        // 银行下午 3:30 给利息，就设 15:30。
+        store.setAutoInterest(
+            accountId: "acc_ryt", enabled: true, ratePercent: 2.05,
+            creditHour: 15, creditMinute: 30, now: date(2026, 1, 1)
+        )
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 15)), 0)
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 16)), 1)
+        let tx = interestTxs(store).first
+        XCTAssertEqual(tx?.date, cal.date(from: DateComponents(year: 2026, month: 1, day: 2, hour: 15, minute: 30)))
+        // 引擎层：入账时刻与到期计息日。
+        XCTAssertEqual(
+            AutoInterestEngine.latestDueAccrualDay(now: date(2026, 1, 2, 9), creditHour: 14, creditMinute: 0),
+            date(2025, 12, 31, 0)
+        )
+        XCTAssertEqual(
+            AutoInterestEngine.latestDueAccrualDay(now: date(2026, 1, 2, 15), creditHour: 14, creditMinute: 0),
+            date(2026, 1, 1, 0)
+        )
     }
 
     func testOldArchiveDecodesWithoutAutoInterestFields() throws {
@@ -157,6 +181,8 @@ final class AutoInterestTests: XCTestCase {
         XCTAssertEqual(account.autoInterestRatePercent, 0)
         XCTAssertEqual(account.autoInterestResidual, 0)
         XCTAssertNil(account.autoInterestLastAccrualDate)
+        XCTAssertEqual(account.autoInterestCreditHour, 14)
+        XCTAssertEqual(account.autoInterestCreditMinute, 0)
 
         let txJSON = """
         {"id":"00000000-0000-0000-0000-0000000000AA","ledgerId":"ledger_main","type":"收入",\

@@ -522,6 +522,8 @@ public final class MimiStore: ObservableObject {
         next.autoInterestRatePercent = accounts[idx].autoInterestRatePercent
         next.autoInterestResidual = accounts[idx].autoInterestResidual
         next.autoInterestLastAccrualDate = accounts[idx].autoInterestLastAccrualDate
+        next.autoInterestCreditHour = accounts[idx].autoInterestCreditHour
+        next.autoInterestCreditMinute = accounts[idx].autoInterestCreditMinute
         if next.isDefaultAccount {
             for i in accounts.indices where accounts[i].id != next.id {
                 accounts[i].isDefaultAccount = false
@@ -543,9 +545,17 @@ public final class MimiStore: ObservableObject {
     // 规则：每日利息 = 日终余额 × 年利率 ÷ 365，次日入账，满 RM0.01 才发，
     // 零头（residual）累积。开启当天不补记以前的利息（开启前请先校准余额
     // 与银行一致），从开启当天日终开始计；改利率只影响之后的天数，
-    // 改之前未补算的日子先按旧利率结算。
+    // 改之前未补算的日子先按旧利率结算。入账时间由用户设置（银行下午
+    // 几点给利息就设几点）：到那个时间才入账，记录时间与银行对齐方便对账。
 
-    public func setAutoInterest(accountId: String, enabled: Bool, ratePercent: Double, now: Date = Date()) {
+    public func setAutoInterest(
+        accountId: String,
+        enabled: Bool,
+        ratePercent: Double,
+        creditHour: Int = 14,
+        creditMinute: Int = 0,
+        now: Date = Date()
+    ) {
         guard let idx = accounts.firstIndex(where: { $0.id == accountId }) else { return }
         if accounts[idx].autoInterestEnabled {
             // 先按旧利率把未补算的日子结算完，改利率不重算过去。
@@ -557,6 +567,8 @@ public final class MimiStore: ObservableObject {
         if ratePercent > 0 {
             accounts[idx].autoInterestRatePercent = ratePercent
         }
+        accounts[idx].autoInterestCreditHour = min(max(creditHour, 0), 23)
+        accounts[idx].autoInterestCreditMinute = min(max(creditMinute, 0), 59)
         if enabled && !wasEnabled {
             let cal = MimiCalendar.gregorian
             accounts[idx].autoInterestResidual = 0
@@ -565,21 +577,30 @@ public final class MimiStore: ObservableObject {
             )
         }
         saveState()
+        if enabled {
+            // 入账时间改早了的话，今天已到点的利息立刻补上，与银行对齐。
+            _ = processAutoInterest(now: now)
+        }
     }
 
-    /// 补算所有已开启自动利息账户到昨天日终为止的利息，生成次日日期的
+    /// 补算所有已开启自动利息账户到已到入账时间为止的利息，生成次日
+    /// 入账时间日期的
     /// 「投资收入 → 利息」记录。幂等：重复调用不重复记。返回新建记录数。
     @discardableResult
     public func processAutoInterest(now: Date = Date()) -> Int {
         let cal = MimiCalendar.gregorian
-        guard let target = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now)) else {
-            return 0
-        }
         var allNew: [TransactionItem] = []
         var changed = false
 
         for idx in accounts.indices {
             let account = accounts[idx]
+            // 还没到今天的入账时间时，昨天的利息银行还没给，不提前入账。
+            let target = AutoInterestEngine.latestDueAccrualDay(
+                now: now,
+                creditHour: account.autoInterestCreditHour,
+                creditMinute: account.autoInterestCreditMinute,
+                calendar: cal
+            )
             guard account.autoInterestEnabled,
                   account.autoInterestRatePercent > 0,
                   let lastAccrual = account.autoInterestLastAccrualDate,
@@ -627,7 +648,12 @@ public final class MimiStore: ObservableObject {
                             accountId: account.id,
                             note: "自动利息 · \(AutoInterestEngine.formatDay(day, calendar: cal)) 日终余额 RM\(AutoInterestEngine.formatAmount(endOfDayBalance)) × \(AutoInterestEngine.formatRatePercent(account.autoInterestRatePercent))% ÷ 365",
                             counterparty: account.name,
-                            date: creditDay,
+                            date: AutoInterestEngine.creditMoment(
+                                accrualDay: day,
+                                creditHour: account.autoInterestCreditHour,
+                                creditMinute: account.autoInterestCreditMinute,
+                                calendar: cal
+                            ),
                             createdAt: now,
                             isConfirmed: true,
                             autoInterestAccrualDate: day,

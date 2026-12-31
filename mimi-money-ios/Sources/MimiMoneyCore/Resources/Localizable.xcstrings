@@ -16882,6 +16882,40 @@
           }
         }
       }
+    },
+    "入账时间": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入账时间"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Credit time"
+          }
+        }
+      }
+    },
+    "自己填利率，例如 Main Account 填 2.05、Save Pocket 填 4.00。入账时间设银行给利息的时间（例如下午 2 点），到那个时间才入账，记录与银行对得上，方便对账。第一次开启请先校准余额与银行一致，从今天开始算，不补记以前的利息。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自己填利率，例如 Main Account 填 2.05、Save Pocket 填 4.00。入账时间设银行给利息的时间（例如下午 2 点），到那个时间才入账，记录与银行对得上，方便对账。第一次开启请先校准余额与银行一致，从今天开始算，不补记以前的利息。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the rate yourself, e.g. 2.05 for Main Account and 4.00 for a Save Pocket. Set the credit time to when your bank pays interest (e.g. 2 pm); interest is recorded only at that time so it matches the bank for easy reconciliation. Before first enabling, calibrate the balance to match your bank; accrual starts today and past interest is not backfilled."
+          }
+        }
+      }
     }
   }
 }

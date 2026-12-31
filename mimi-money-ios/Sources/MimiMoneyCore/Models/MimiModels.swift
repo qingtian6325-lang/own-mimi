@@ -124,6 +124,11 @@ public struct AccountItem: Identifiable, Codable, Equatable, Sendable {
     public var autoInterestResidual: Double
     /// 最后一个已计息的日终日期（startOfDay）；nil 表示尚未开启过。
     public var autoInterestLastAccrualDate: Date?
+    /// 利息入账时间（时）：银行下午几点给利息就设几点，到点才入账，
+    /// 记录的时间与银行对得上，方便对账。默认 14:00。
+    public var autoInterestCreditHour: Int
+    /// 利息入账时间（分）。
+    public var autoInterestCreditMinute: Int
 
     public init(
         id: String,
@@ -141,7 +146,9 @@ public struct AccountItem: Identifiable, Codable, Equatable, Sendable {
         autoInterestEnabled: Bool = false,
         autoInterestRatePercent: Double = 0,
         autoInterestResidual: Double = 0,
-        autoInterestLastAccrualDate: Date? = nil
+        autoInterestLastAccrualDate: Date? = nil,
+        autoInterestCreditHour: Int = 14,
+        autoInterestCreditMinute: Int = 0
     ) {
         self.id = id
         self.name = name
@@ -159,12 +166,15 @@ public struct AccountItem: Identifiable, Codable, Equatable, Sendable {
         self.autoInterestRatePercent = autoInterestRatePercent
         self.autoInterestResidual = autoInterestResidual
         self.autoInterestLastAccrualDate = autoInterestLastAccrualDate
+        self.autoInterestCreditHour = autoInterestCreditHour
+        self.autoInterestCreditMinute = autoInterestCreditMinute
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, subtitle, badgeText, iconName, balance, initialBalance, isLiability
         case includeInAssets, isSpecialFocus, isDefaultAccount, createdAt
         case autoInterestEnabled, autoInterestRatePercent, autoInterestResidual, autoInterestLastAccrualDate
+        case autoInterestCreditHour, autoInterestCreditMinute
     }
 
     public init(from decoder: Decoder) throws {
@@ -186,6 +196,8 @@ public struct AccountItem: Identifiable, Codable, Equatable, Sendable {
         autoInterestRatePercent = try container.decodeIfPresent(Double.self, forKey: .autoInterestRatePercent) ?? 0
         autoInterestResidual = try container.decodeIfPresent(Double.self, forKey: .autoInterestResidual) ?? 0
         autoInterestLastAccrualDate = try container.decodeIfPresent(Date.self, forKey: .autoInterestLastAccrualDate)
+        autoInterestCreditHour = try container.decodeIfPresent(Int.self, forKey: .autoInterestCreditHour) ?? 14
+        autoInterestCreditMinute = try container.decodeIfPresent(Int.self, forKey: .autoInterestCreditMinute) ?? 0
     }
 }
 
