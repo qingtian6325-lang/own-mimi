@@ -308,6 +308,8 @@ public final class MimiStore: ObservableObject {
         sanitizeImportedSharedStringArtifacts()
         DefaultCatalog.syncLiveAccounts(accounts)
         recalculateAllAccountBalances()
+        // 打开 App 时补算自动利息（到昨天日终，次日入账）。
+        _ = processAutoInterest()
     }
 
     public var currentLedger: LedgerItem {
@@ -515,6 +517,11 @@ public final class MimiStore: ObservableObject {
         // Metadata edit must not clobber the running ledger balance.
         next.balance = accounts[idx].balance
         next.initialBalance = accounts[idx].initialBalance
+        // 自动利息状态只能经 setAutoInterest 修改，编辑账户的旧快照不得覆盖。
+        next.autoInterestEnabled = accounts[idx].autoInterestEnabled
+        next.autoInterestRatePercent = accounts[idx].autoInterestRatePercent
+        next.autoInterestResidual = accounts[idx].autoInterestResidual
+        next.autoInterestLastAccrualDate = accounts[idx].autoInterestLastAccrualDate
         if next.isDefaultAccount {
             for i in accounts.indices where accounts[i].id != next.id {
                 accounts[i].isDefaultAccount = false
@@ -529,6 +536,158 @@ public final class MimiStore: ObservableObject {
         guard accounts.count > 1 else { return }
         accounts.removeAll(where: { $0.id == accountId })
         saveState()
+    }
+
+    // MARK: - 自动利息（每账户单独开，用户自己填年利率）
+    //
+    // 规则：每日利息 = 日终余额 × 年利率 ÷ 365，次日入账，满 RM0.01 才发，
+    // 零头（residual）累积。开启当天不补记以前的利息（开启前请先校准余额
+    // 与银行一致），从开启当天日终开始计；改利率只影响之后的天数，
+    // 改之前未补算的日子先按旧利率结算。
+
+    public func setAutoInterest(accountId: String, enabled: Bool, ratePercent: Double, now: Date = Date()) {
+        guard let idx = accounts.firstIndex(where: { $0.id == accountId }) else { return }
+        if accounts[idx].autoInterestEnabled {
+            // 先按旧利率把未补算的日子结算完，改利率不重算过去。
+            _ = processAutoInterest(now: now)
+        }
+        // processAutoInterest 不增删账户，idx 仍然有效。
+        let wasEnabled = accounts[idx].autoInterestEnabled
+        accounts[idx].autoInterestEnabled = enabled
+        if ratePercent > 0 {
+            accounts[idx].autoInterestRatePercent = ratePercent
+        }
+        if enabled && !wasEnabled {
+            let cal = MimiCalendar.gregorian
+            accounts[idx].autoInterestResidual = 0
+            accounts[idx].autoInterestLastAccrualDate = cal.date(
+                byAdding: .day, value: -1, to: cal.startOfDay(for: now)
+            )
+        }
+        saveState()
+    }
+
+    /// 补算所有已开启自动利息账户到昨天日终为止的利息，生成次日日期的
+    /// 「投资收入 → 利息」记录。幂等：重复调用不重复记。返回新建记录数。
+    @discardableResult
+    public func processAutoInterest(now: Date = Date()) -> Int {
+        let cal = MimiCalendar.gregorian
+        guard let target = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now)) else {
+            return 0
+        }
+        var allNew: [TransactionItem] = []
+        var changed = false
+
+        for idx in accounts.indices {
+            let account = accounts[idx]
+            guard account.autoInterestEnabled,
+                  account.autoInterestRatePercent > 0,
+                  let lastAccrual = account.autoInterestLastAccrualDate,
+                  var day = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: lastAccrual)),
+                  day <= target
+            else { continue }
+
+            let deltas = accountDeltas(account: account)
+            var pointer = 0
+            var endOfDayBalance = account.initialBalance
+            let firstCreditDay = cal.date(byAdding: .day, value: 1, to: day)!
+            while pointer < deltas.count && deltas[pointer].date < firstCreditDay {
+                endOfDayBalance += deltas[pointer].delta
+                pointer += 1
+            }
+            var residual = account.autoInterestResidual
+            let existingAccrualDays = Set(
+                transactions
+                    .filter { $0.autoInterestAccountId == account.id }
+                    .compactMap { $0.autoInterestAccrualDate.map { cal.startOfDay(for: $0) } }
+            )
+
+            while day <= target {
+                let accrued = residual + AutoInterestEngine.dailyAccrual(
+                    endOfDayBalance: endOfDayBalance,
+                    ratePercent: account.autoInterestRatePercent
+                )
+                let posted = AutoInterestEngine.postedAmount(accrued: accrued)
+                residual = accrued - posted
+                let creditDay = cal.date(byAdding: .day, value: 1, to: day)!
+
+                var postedToAddToBalance = posted
+                if posted >= 0.01 {
+                    if existingAccrualDays.contains(day) {
+                        // 已有该计息日的记录（存档回滚等情况）：不重复记，
+                        // 该记录已在 deltas 快照里，会经下方窗口计入日终余额。
+                        postedToAddToBalance = 0
+                    } else {
+                        allNew.append(TransactionItem(
+                            ledgerId: currentLedgerId,
+                            type: .income,
+                            amount: posted,
+                            primaryCategoryId: "inc_invest",
+                            subCategoryId: "inc_invest_interest",
+                            accountId: account.id,
+                            note: "自动利息 · \(AutoInterestEngine.formatDay(day, calendar: cal)) 日终余额 RM\(AutoInterestEngine.formatAmount(endOfDayBalance)) × \(AutoInterestEngine.formatRatePercent(account.autoInterestRatePercent))% ÷ 365",
+                            counterparty: account.name,
+                            date: creditDay,
+                            createdAt: now,
+                            isConfirmed: true,
+                            autoInterestAccrualDate: day,
+                            autoInterestAccountId: account.id
+                        ))
+                    }
+                }
+
+                // 推进到下一天的日终余额：加上次日（入账日）当天的账单增减
+                // 与当天入账的利息（利息入账后也参与之后的日终余额）。
+                let dayAfterCredit = cal.date(byAdding: .day, value: 1, to: creditDay)!
+                while pointer < deltas.count && deltas[pointer].date < dayAfterCredit {
+                    endOfDayBalance += deltas[pointer].delta
+                    pointer += 1
+                }
+                endOfDayBalance += postedToAddToBalance
+                day = creditDay
+            }
+
+            accounts[idx].autoInterestResidual = residual
+            accounts[idx].autoInterestLastAccrualDate = target
+            changed = true
+        }
+
+        guard changed else { return 0 }
+        if !allNew.isEmpty {
+            transactions.append(contentsOf: allNew)
+            transactions.sort(by: { $0.date > $1.date })
+        }
+        recalculateAllAccountBalances()
+        for tx in allNew {
+            appendAuditLog(for: tx, action: .created, loggedAt: now)
+        }
+        saveState()
+        return allNew.count
+    }
+
+    /// 某账户每笔账单的余额增减（与 `accountTransactionDelta` 同口径），按日期排序。
+    private func accountDeltas(account: AccountItem) -> [(date: Date, delta: Double)] {
+        var result: [(date: Date, delta: Double)] = []
+        for tx in transactions {
+            let net = max(0.0, tx.amount - tx.discountAmount - tx.refundAmount)
+            let txSrcId = tx.accountId ?? DefaultCatalog.resolveAccountId(from: tx.accountName)
+            let isSrc = txSrcId == account.id || tx.accountId == account.id || tx.accountName == account.name
+            let txDstId = tx.targetAccountId ?? (tx.targetAccountName.map { DefaultCatalog.resolveAccountId(from: $0) } ?? nil)
+            let isDst = txDstId == account.id || tx.targetAccountId == account.id || tx.targetAccountName == account.name
+            var delta = 0.0
+            if tx.type == .expense && isSrc {
+                delta -= net
+            } else if tx.type == .income && isSrc {
+                delta += net
+            } else if tx.type == .transfer {
+                if isSrc { delta -= net }
+                if isDst { delta += net }
+            }
+            if delta != 0 {
+                result.append((date: tx.date, delta: delta))
+            }
+        }
+        return result.sorted(by: { $0.date < $1.date })
     }
 
     public func addPrimaryCategory(name: String, type: TransactionType, iconName: String, useFirstCharIcon: Bool) {
@@ -1511,6 +1670,8 @@ public final class MimiStore: ObservableObject {
         sanitizeImportedSharedStringArtifacts()
         DefaultCatalog.syncLiveAccounts(accounts)
         recalculateAllAccountBalances()
+        // 回到前台时补算自动利息（跨天后利息次日入账，幂等不重复）。
+        _ = processAutoInterest()
     }
 
     /// Finalizes any leftover pending scans into confirmed transactions so no recognized

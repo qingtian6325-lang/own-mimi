@@ -116,6 +116,14 @@ public struct AccountItem: Identifiable, Codable, Equatable, Sendable {
     public var isDefaultAccount: Bool
     /// 账户创建/启用记账起始日（旧存档可缺省）
     public var createdAt: Date?
+    /// 自动利息：开启后按日终余额 × 年利率 ÷ 365 每日计息、次日入账。
+    public var autoInterestEnabled: Bool
+    /// 自动利息年利率（百分比，用户自己填，如 2.05 表示 2.05% p.a.）。
+    public var autoInterestRatePercent: Double
+    /// 已计息但未满 RM0.01、尚未入账的零头（residual），累积到够一分才发。
+    public var autoInterestResidual: Double
+    /// 最后一个已计息的日终日期（startOfDay）；nil 表示尚未开启过。
+    public var autoInterestLastAccrualDate: Date?
 
     public init(
         id: String,
@@ -129,7 +137,11 @@ public struct AccountItem: Identifiable, Codable, Equatable, Sendable {
         includeInAssets: Bool = true,
         isSpecialFocus: Bool = false,
         isDefaultAccount: Bool = false,
-        createdAt: Date? = nil
+        createdAt: Date? = nil,
+        autoInterestEnabled: Bool = false,
+        autoInterestRatePercent: Double = 0,
+        autoInterestResidual: Double = 0,
+        autoInterestLastAccrualDate: Date? = nil
     ) {
         self.id = id
         self.name = name
@@ -143,11 +155,16 @@ public struct AccountItem: Identifiable, Codable, Equatable, Sendable {
         self.isSpecialFocus = isSpecialFocus
         self.isDefaultAccount = isDefaultAccount
         self.createdAt = createdAt
+        self.autoInterestEnabled = autoInterestEnabled
+        self.autoInterestRatePercent = autoInterestRatePercent
+        self.autoInterestResidual = autoInterestResidual
+        self.autoInterestLastAccrualDate = autoInterestLastAccrualDate
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, subtitle, badgeText, iconName, balance, initialBalance, isLiability
         case includeInAssets, isSpecialFocus, isDefaultAccount, createdAt
+        case autoInterestEnabled, autoInterestRatePercent, autoInterestResidual, autoInterestLastAccrualDate
     }
 
     public init(from decoder: Decoder) throws {
@@ -164,6 +181,11 @@ public struct AccountItem: Identifiable, Codable, Equatable, Sendable {
         isSpecialFocus = try container.decodeIfPresent(Bool.self, forKey: .isSpecialFocus) ?? false
         isDefaultAccount = try container.decodeIfPresent(Bool.self, forKey: .isDefaultAccount) ?? false
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        // 自动利息字段为 v1.3.26 新增，旧存档缺省为关闭。
+        autoInterestEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoInterestEnabled) ?? false
+        autoInterestRatePercent = try container.decodeIfPresent(Double.self, forKey: .autoInterestRatePercent) ?? 0
+        autoInterestResidual = try container.decodeIfPresent(Double.self, forKey: .autoInterestResidual) ?? 0
+        autoInterestLastAccrualDate = try container.decodeIfPresent(Date.self, forKey: .autoInterestLastAccrualDate)
     }
 }
 
@@ -266,6 +288,10 @@ public struct TransactionItem: Identifiable, Codable, Equatable, Sendable {
     public var date: Date
     public var createdAt: Date
     public var isConfirmed: Bool
+    /// 自动利息入账标记：计息日（日终日期）。非自动利息账单为 nil，旧存档可缺省。
+    public var autoInterestAccrualDate: Date?
+    /// 自动利息所属账户 id，与 `autoInterestAccrualDate` 一起做防重复键。
+    public var autoInterestAccountId: String?
     private var customIconOverride: String?
 
     public var categoryPath: String {
@@ -357,6 +383,8 @@ public struct TransactionItem: Identifiable, Codable, Equatable, Sendable {
         date: Date = Date(),
         createdAt: Date = Date(),
         isConfirmed: Bool = true,
+        autoInterestAccrualDate: Date? = nil,
+        autoInterestAccountId: String? = nil,
         customIconOverride: String? = nil
     ) {
         self.id = id
@@ -379,6 +407,8 @@ public struct TransactionItem: Identifiable, Codable, Equatable, Sendable {
         self.date = date
         self.createdAt = createdAt
         self.isConfirmed = isConfirmed
+        self.autoInterestAccrualDate = autoInterestAccrualDate
+        self.autoInterestAccountId = autoInterestAccountId
         self.customIconOverride = customIconOverride
     }
 

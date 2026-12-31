@@ -16814,6 +16814,74 @@
           }
         }
       }
+    },
+    "自动利息": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动利息"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto interest"
+          }
+        }
+      }
+    },
+    "按日终余额 × 年利率 ÷ 365 每天计息，次日记一笔利息收入": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按日终余额 × 年利率 ÷ 365 每天计息，次日记一笔利息收入"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accrues daily on the end-of-day balance × annual rate ÷ 365, recorded as interest income the next day"
+          }
+        }
+      }
+    },
+    "年利率": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "年利率"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annual rate"
+          }
+        }
+      }
+    },
+    "自己填利率，例如 Main Account 填 2.05、Save Pocket 填 4.00。第一次开启请先校准余额与银行一致，从今天开始算，不补记以前的利息。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自己填利率，例如 Main Account 填 2.05、Save Pocket 填 4.00。第一次开启请先校准余额与银行一致，从今天开始算，不补记以前的利息。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the rate yourself, e.g. 2.05 for Main Account and 4.00 for a Save Pocket. Before first enabling, calibrate the balance to match your bank; accrual starts today and past interest is not backfilled."
+          }
+        }
+      }
     }
   }
 }

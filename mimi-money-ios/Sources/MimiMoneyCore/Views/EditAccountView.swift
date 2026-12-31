@@ -13,6 +13,8 @@ public struct EditAccountView: View {
     @State private var includeInAssets: Bool = true
     @State private var isSpecialFocus: Bool = false
     @State private var isDefaultAccount: Bool = false
+    @State private var autoInterestEnabled: Bool = false
+    @State private var autoInterestRateText: String = ""
     @State private var showIconPicker: Bool = false
     @State private var showDeleteConfirm: Bool = false
 
@@ -33,7 +35,11 @@ public struct EditAccountView: View {
     }
 
     private var canSave: Bool {
-        !nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard !nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        if autoInterestEnabled {
+            return AutoInterestEngine.parseRatePercent(autoInterestRateText) != nil
+        }
+        return true
     }
 
     private var stickerIcons: [String] {
@@ -122,6 +128,40 @@ public struct EditAccountView: View {
                         )
                     }
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(MimiTheme.cardBackground))
+
+                    VStack(spacing: 0) {
+                        toggleRow(
+                            title: "自动利息",
+                            subtitle: "按日终余额 × 年利率 ÷ 365 每天计息，次日记一笔利息收入",
+                            isOn: $autoInterestEnabled
+                        )
+                        if autoInterestEnabled {
+                            Divider().padding(.leading, 16)
+                            editRow(title: "年利率") {
+                                HStack(spacing: 6) {
+                                    TextField("2.05", text: $autoInterestRateText)
+                                        #if os(iOS)
+                                        .keyboardType(.decimalPad)
+                                        #endif
+                                        .mimiFont(15, weight: .medium)
+                                        .foregroundColor(MimiTheme.textPrimary)
+                                        .multilineTextAlignment(.trailing)
+                                        .frame(width: 80)
+                                    Text("% p.a.")
+                                        .mimiFont(13)
+                                        .foregroundColor(MimiTheme.textMuted)
+                                }
+                            }
+                            Text(MimiL10n.string("自己填利率，例如 Main Account 填 2.05、Save Pocket 填 4.00。第一次开启请先校准余额与银行一致，从今天开始算，不补记以前的利息。"))
+                                .mimiFont(12)
+                                .foregroundColor(MimiTheme.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 14)
+                        }
+                    }
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(MimiTheme.cardBackground))
                 }
                 .padding(16)
                 .padding(.bottom, 88)
@@ -195,6 +235,10 @@ public struct EditAccountView: View {
         includeInAssets = account.includeInAssets
         isSpecialFocus = account.isSpecialFocus
         isDefaultAccount = account.isDefaultAccount
+        autoInterestEnabled = account.autoInterestEnabled
+        autoInterestRateText = account.autoInterestRatePercent > 0
+            ? AutoInterestEngine.formatRatePercent(account.autoInterestRatePercent)
+            : ""
     }
 
     private func save() {
@@ -208,12 +252,17 @@ public struct EditAccountView: View {
         account.isSpecialFocus = isSpecialFocus
         account.isDefaultAccount = isDefaultAccount
         store.updateAccount(account)
+        store.setAutoInterest(
+            accountId: accountId,
+            enabled: autoInterestEnabled,
+            ratePercent: AutoInterestEngine.parseRatePercent(autoInterestRateText) ?? 0
+        )
         onDismiss()
     }
 
     private func editRow<Content: View>(title: String, @ViewBuilder trailing: () -> Content) -> some View {
         HStack(spacing: 12) {
-            Text(title)
+            Text(MimiL10n.string(title))
                 .mimiFont(15, weight: .medium)
                 .foregroundColor(MimiTheme.textPrimary)
             Spacer(minLength: 8)
@@ -227,10 +276,10 @@ public struct EditAccountView: View {
     private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
+                Text(MimiL10n.string(title))
                     .mimiFont(15, weight: .medium)
                     .foregroundColor(MimiTheme.textPrimary)
-                Text(subtitle)
+                Text(MimiL10n.string(subtitle))
                     .mimiFont(12)
                     .foregroundColor(MimiTheme.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

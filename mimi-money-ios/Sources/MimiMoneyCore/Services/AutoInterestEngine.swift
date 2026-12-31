@@ -1,0 +1,58 @@
+import Foundation
+
+/// 自动利息纯计算引擎（无状态，方便单测）。
+///
+/// 规则（照 Ryt Bank 公开的计息方式，用户 2026-12-31 确认）：
+/// - 每日利息 = 当天日终余额 × 年利率 ÷ 365
+/// - 利息第二天才入账；满 RM0.01 才发
+/// - 发不完的零头（residual）不丢掉，留着跟之后的日子累积，够一分才发
+/// - 年利率由用户自己在账户设置里填（不做 bonus / 到期日 / 上限等设置）
+public enum AutoInterestEngine {
+    /// 单日应计利息（未入账的精确值）。余额为负或利率非正时不计息。
+    public static func dailyAccrual(endOfDayBalance: Double, ratePercent: Double) -> Double {
+        guard endOfDayBalance > 0, ratePercent > 0 else { return 0 }
+        return endOfDayBalance * ratePercent / 100.0 / 365.0
+    }
+
+    /// 累积应计利息里可入账的部分：向下取到分，不满 RM0.01 时为 0。
+    /// 例：应计 RM1.123287 → 入账 RM1.12，零头 RM0.003287 留待累积。
+    public static func postedAmount(accrued: Double) -> Double {
+        guard accrued >= 0.01 else { return 0 }
+        // 加微小 epsilon，避免 0.29 这类浮点表示略小于整分时少发一分。
+        return floor((accrued + 1e-9) * 100.0) / 100.0
+    }
+
+    /// 解析用户输入的年利率文本（如 "2.05"、"4"、"4.00%"）。
+    /// 合法范围 (0, 100]；不合法返回 nil。
+    public static func parseRatePercent(_ text: String) -> Double? {
+        let cleaned = text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "%", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(cleaned), value > 0, value <= 100 else { return nil }
+        return value
+    }
+
+    /// 利率显示：2.05 → "2.05"，4.00 → "4"，2.50 → "2.5"。
+    public static func formatRatePercent(_ ratePercent: Double) -> String {
+        if ratePercent == ratePercent.rounded() {
+            return String(format: "%.0f", ratePercent)
+        }
+        var text = String(format: "%.4f", ratePercent)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return text
+    }
+
+    /// 金额显示（备注用）：固定两位小数。
+    public static func formatAmount(_ amount: Double) -> String {
+        String(format: "%.2f", amount)
+    }
+
+    /// 日期显示（备注用）：yyyy-MM-dd。
+    public static func formatDay(_ date: Date, calendar: Calendar = MimiCalendar.gregorian) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+}
