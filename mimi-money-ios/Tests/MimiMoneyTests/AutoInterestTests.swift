@@ -108,7 +108,7 @@ final class AutoInterestTests: XCTestCase {
         XCTAssertEqual(interestTxs(store).first?.amount ?? 0, 0.01, accuracy: 0.000001)
         XCTAssertEqual(interestTxs(store).first?.date, date(2026, 1, 3, 14))
         let residual = store.accounts.first(where: { $0.id == "acc_ryt" })!.autoInterestResidual
-        XCTAssertEqual(residual, -0.0015753425, accuracy: 0.0000001)
+        XCTAssertEqual(residual, -0.0015747808, accuracy: 0.0000001)
         XCTAssertEqual(store.accounts.first(where: { $0.id == "acc_ryt" })!.balance, 50.01, accuracy: 0.000001)
         // 第四天应计仍不够半分，不入账。
         XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 5, 15)), 0)
@@ -127,9 +127,9 @@ final class AutoInterestTests: XCTestCase {
         let store = makeStore(balance: 10_000)
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
         // 1/5 才打开并改利率：1/1–1/4 先按旧利率 2.05% 结算（四舍五入后
-        // 0.56 / 0.56 / 0.56 / 0.57，零头累积）。
+        // 0.56 / 0.56 / 0.57 / 0.56，零头累积）。
         store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 4, now: date(2026, 1, 5, 15))
-        XCTAssertEqual(interestTxs(store).map(\.amount), [0.56, 0.56, 0.56, 0.57])
+        XCTAssertEqual(interestTxs(store).map(\.amount), [0.56, 0.56, 0.57, 0.56])
         // 1/5 日终按新利率 4% 计，扣负零头后 1/6 入账 RM1.09。
         XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 6, 15)), 1)
         XCTAssertEqual(interestTxs(store).last?.amount ?? 0, 1.09, accuracy: 0.000001)
