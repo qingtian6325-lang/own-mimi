@@ -172,6 +172,42 @@ final class AutoInterestTests: XCTestCase {
         )
     }
 
+    func testPreviewShowsExpectedNextCredit() {
+        let store = makeStore(balance: 20_000)
+        // 尚未开启时也能预览：假设今天开启，明天下午 2 点预计入账 RM1.12。
+        var preview = store.autoInterestPreview(
+            accountId: "acc_ryt", ratePercent: 2.05, creditHour: 14, creditMinute: 0, now: date(2026, 1, 1)
+        )
+        XCTAssertEqual(preview?.nextCreditDate, date(2026, 1, 2, 14))
+        XCTAssertEqual(preview?.nextCreditAmount ?? 0, 1.12, accuracy: 0.000001)
+        XCTAssertEqual(preview?.dailyAccrualEstimate ?? 0, 1.1232876712, accuracy: 0.0000001)
+
+        store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
+        // 第二天早上还没到入账时间：预计今天下午入账 RM1.12。
+        preview = store.autoInterestPreview(
+            accountId: "acc_ryt", ratePercent: 2.05, creditHour: 14, creditMinute: 0, now: date(2026, 1, 2, 9)
+        )
+        XCTAssertEqual(preview?.nextCreditDate, date(2026, 1, 2, 14))
+        XCTAssertEqual(preview?.nextCreditAmount ?? 0, 1.12, accuracy: 0.000001)
+        // 入账后预览下一次：1/3 下午，预计 RM1.12（含累积零头）。
+        XCTAssertEqual(store.processAutoInterest(now: date(2026, 1, 2, 15)), 1)
+        preview = store.autoInterestPreview(
+            accountId: "acc_ryt", ratePercent: 2.05, creditHour: 14, creditMinute: 0, now: date(2026, 1, 2, 16)
+        )
+        XCTAssertEqual(preview?.nextCreditDate, date(2026, 1, 3, 14))
+        XCTAssertEqual(preview?.nextCreditAmount ?? 0, 1.12, accuracy: 0.000001)
+    }
+
+    func testPreviewSmallBalanceAccumulatesBelowOneSen() {
+        let store = makeStore(balance: 50)
+        store.setAutoInterest(accountId: "acc_ryt", enabled: true, ratePercent: 2.05, now: date(2026, 1, 1))
+        let preview = store.autoInterestPreview(
+            accountId: "acc_ryt", ratePercent: 2.05, creditHour: 14, creditMinute: 0, now: date(2026, 1, 2, 9)
+        )
+        XCTAssertEqual(preview?.nextCreditAmount ?? -1, 0, accuracy: 0.000001)
+        XCTAssertEqual(preview?.dailyAccrualEstimate ?? 0, 0.0028082192, accuracy: 0.0000001)
+    }
+
     func testOldArchiveDecodesWithoutAutoInterestFields() throws {
         let accountJSON = """
         {"id":"acc_old","name":"Old Bank","subtitle":"储蓄卡","iconName":"🏦","balance":123.45}

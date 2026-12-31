@@ -16916,6 +16916,57 @@
           }
         }
       }
+    },
+    "预计下次入账": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预计下次入账"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected next credit"
+          }
+        }
+      }
+    },
+    "按当前余额每天约 RM%@，不满一分的部分会累积。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按当前余额每天约 RM%@，不满一分的部分会累积。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About RM%@ per day at the current balance; fractions of a sen accumulate."
+          }
+        }
+      }
+    },
+    "预计下次入账 RM%@ · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预计下次入账 RM%@ · %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected next credit RM%@ · %@"
+          }
+        }
+      }
     }
   }
 }

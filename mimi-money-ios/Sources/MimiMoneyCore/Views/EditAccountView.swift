@@ -37,6 +37,23 @@ public struct EditAccountView: View {
         store.accounts.first(where: { $0.id == accountId })
     }
 
+    private var autoInterestPreview: AutoInterestPreview? {
+        guard autoInterestEnabled,
+              let rate = AutoInterestEngine.parseRatePercent(autoInterestRateText) else { return nil }
+        let comps = MimiCalendar.gregorian.dateComponents([.hour, .minute], from: autoInterestCreditTime)
+        return store.autoInterestPreview(
+            accountId: accountId,
+            ratePercent: rate,
+            creditHour: comps.hour ?? 14,
+            creditMinute: comps.minute ?? 0
+        )
+    }
+
+    static func formatPreviewMoment(_ date: Date) -> String {
+        let c = MimiCalendar.gregorian.dateComponents([.month, .day, .hour, .minute], from: date)
+        return String(format: "%d月%d日 %02d:%02d", c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0)
+    }
+
     private var canSave: Bool {
         guard !nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if autoInterestEnabled {
@@ -163,6 +180,28 @@ public struct EditAccountView: View {
                                     displayedComponents: .hourAndMinute
                                 )
                                 .labelsHidden()
+                            }
+                            if let preview = autoInterestPreview {
+                                Divider().padding(.leading, 16)
+                                editRow(title: "预计下次入账") {
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("RM\(AutoInterestEngine.formatAmount(preview.nextCreditAmount))")
+                                            .mimiFont(15, weight: .bold)
+                                            .foregroundColor(MimiTheme.textPrimary)
+                                        Text(Self.formatPreviewMoment(preview.nextCreditDate))
+                                            .mimiFont(12)
+                                            .foregroundColor(MimiTheme.textMuted)
+                                    }
+                                }
+                                Text(String(
+                                    format: MimiL10n.string("按当前余额每天约 RM%@，不满一分的部分会累积。"),
+                                    String(format: "%.4f", preview.dailyAccrualEstimate)
+                                ))
+                                .mimiFont(12)
+                                .foregroundColor(MimiTheme.textMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 10)
                             }
                             Text(MimiL10n.string("自己填利率，例如 Main Account 填 2.05、Save Pocket 填 4.00。入账时间设银行给利息的时间（例如下午 2 点），到那个时间才入账，记录与银行对得上，方便对账。第一次开启请先校准余额与银行一致，从今天开始算，不补记以前的利息。"))
                                 .mimiFont(12)

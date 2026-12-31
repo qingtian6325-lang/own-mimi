@@ -691,6 +691,95 @@ public final class MimiStore: ObservableObject {
         return allNew.count
     }
 
+    /// 预计利息预览（不改任何数据）：模拟未入账天数到今天，
+    /// 给出下次入账的时间与预计金额，以及按当前余额每天约多少。
+    /// 今天的日终余额用当前账面余额估算，今天再花钱/存钱金额会变。
+    public func autoInterestPreview(
+        accountId: String,
+        ratePercent: Double,
+        creditHour: Int,
+        creditMinute: Int,
+        now: Date = Date()
+    ) -> AutoInterestPreview? {
+        guard ratePercent > 0,
+              let account = accounts.first(where: { $0.id == accountId }) else { return nil }
+        let cal = MimiCalendar.gregorian
+        let today = cal.startOfDay(for: now)
+        var day: Date
+        var residual: Double
+        if account.autoInterestEnabled, let lastAccrual = account.autoInterestLastAccrualDate {
+            day = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: lastAccrual))!
+            residual = account.autoInterestResidual
+        } else {
+            // 尚未开启：假设今天开启，从今天日终开始计。
+            day = today
+            residual = 0
+        }
+        if day > today { day = today }
+
+        let deltas = accountDeltas(account: account)
+        var pointer = 0
+        var endOfDayBalance = account.initialBalance
+        let firstCreditDay = cal.date(byAdding: .day, value: 1, to: day)!
+        while pointer < deltas.count && deltas[pointer].date < firstCreditDay {
+            endOfDayBalance += deltas[pointer].delta
+            pointer += 1
+        }
+
+        var dailyEstimate = AutoInterestEngine.dailyAccrual(
+            endOfDayBalance: account.balance,
+            ratePercent: ratePercent
+        )
+        while day <= today {
+            let accrual = AutoInterestEngine.dailyAccrual(
+                endOfDayBalance: endOfDayBalance,
+                ratePercent: ratePercent
+            )
+            if day == today {
+                dailyEstimate = accrual
+            }
+            let accrued = residual + accrual
+            let posted = AutoInterestEngine.postedAmount(accrued: accrued)
+            residual = accrued - posted
+            let creditMoment = AutoInterestEngine.creditMoment(
+                accrualDay: day,
+                creditHour: creditHour,
+                creditMinute: creditMinute,
+                calendar: cal
+            )
+            if creditMoment > now {
+                return AutoInterestPreview(
+                    nextCreditDate: creditMoment,
+                    nextCreditAmount: posted,
+                    dailyAccrualEstimate: dailyEstimate
+                )
+            }
+            // 已到入账时间但还没补算的天数：利息已确定，继续模拟下一天。
+            let creditDay = cal.date(byAdding: .day, value: 1, to: day)!
+            let dayAfterCredit = cal.date(byAdding: .day, value: 1, to: creditDay)!
+            while pointer < deltas.count && deltas[pointer].date < dayAfterCredit {
+                endOfDayBalance += deltas[pointer].delta
+                pointer += 1
+            }
+            endOfDayBalance += posted
+            day = creditDay
+        }
+        // 今天的入账时间已过且今天利息已入账：下次是明天计息、后天入账，
+        // 按当前余额估算。
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: today)!
+        let accrued = residual + dailyEstimate
+        return AutoInterestPreview(
+            nextCreditDate: AutoInterestEngine.creditMoment(
+                accrualDay: tomorrow,
+                creditHour: creditHour,
+                creditMinute: creditMinute,
+                calendar: cal
+            ),
+            nextCreditAmount: AutoInterestEngine.postedAmount(accrued: accrued),
+            dailyAccrualEstimate: dailyEstimate
+        )
+    }
+
     /// 某账户每笔账单的余额增减（与 `accountTransactionDelta` 同口径），按日期排序。
     private func accountDeltas(account: AccountItem) -> [(date: Date, delta: Double)] {
         var result: [(date: Date, delta: Double)] = []

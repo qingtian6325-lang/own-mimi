@@ -594,6 +594,22 @@ public struct AssetsAndAccountDetailView: View {
                             Spacer()
                         }
 
+                        if liveAccount.autoInterestEnabled,
+                           let preview = store.autoInterestPreview(
+                               accountId: liveAccount.id,
+                               ratePercent: liveAccount.autoInterestRatePercent,
+                               creditHour: liveAccount.autoInterestCreditHour,
+                               creditMinute: liveAccount.autoInterestCreditMinute
+                           ) {
+                            Text(String(
+                                format: MimiL10n.string("预计下次入账 RM%@ · %@"),
+                                AutoInterestEngine.formatAmount(preview.nextCreditAmount),
+                                EditAccountView.formatPreviewMoment(preview.nextCreditDate)
+                            ))
+                            .mimiFont(12)
+                            .foregroundColor(MimiTheme.textSecondary)
+                        }
+
                         if showBalanceEditSheet {
                             VStack(alignment: .leading, spacing: 8) {
                                 Picker("设置类型", selection: $balanceEditMode) {

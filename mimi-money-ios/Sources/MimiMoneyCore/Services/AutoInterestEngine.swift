@@ -7,6 +7,22 @@ import Foundation
 /// - 利息第二天才入账；满 RM0.01 才发
 /// - 发不完的零头（residual）不丢掉，留着跟之后的日子累积，够一分才发
 /// - 年利率由用户自己在账户设置里填（不做 bonus / 到期日 / 上限等设置）
+/// 预计利息预览：下次入账的时间与金额（按当前余额估算）。
+public struct AutoInterestPreview: Equatable, Sendable {
+    /// 下次入账时刻（计息日次日的入账时间）。
+    public var nextCreditDate: Date
+    /// 预计下次入账金额（已含之前累积的零头，向下取到分；不满一分时为 0）。
+    public var nextCreditAmount: Double
+    /// 按当前余额估算的每天利息（精确值，未取整）。
+    public var dailyAccrualEstimate: Double
+
+    public init(nextCreditDate: Date, nextCreditAmount: Double, dailyAccrualEstimate: Double) {
+        self.nextCreditDate = nextCreditDate
+        self.nextCreditAmount = nextCreditAmount
+        self.dailyAccrualEstimate = dailyAccrualEstimate
+    }
+}
+
 public enum AutoInterestEngine {
     /// 单日应计利息（未入账的精确值）。余额为负或利率非正时不计息。
     public static func dailyAccrual(endOfDayBalance: Double, ratePercent: Double) -> Double {
